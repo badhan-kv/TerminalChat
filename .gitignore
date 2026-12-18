@@ -7,3 +7,5 @@ __pycache__/
 history/*.json
 !history/.gitkeep
 temorary.txt
+DECISIONS.md
+docs/pitfalls.md

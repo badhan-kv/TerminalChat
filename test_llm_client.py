@@ -327,3 +327,37 @@ def test_tool_call_dump_keeps_thought_signature():
     })
 
     assert message.tool_calls[0].model_dump(exclude_none=True)["extra_content"] == extra
+
+
+def test_thinking_headroom():
+    assert llm_client.REASONING_EFFORT == "low"
+    assert llm_client.DEFAULT_MAX_TOKENS >= 2048
+
+
+def test_list_error_body_is_shown():
+    client = MagicMock()
+    client.chat.completions.create.side_effect = _status_error(400, body=[{"error": {"message": "bad key"}}])
+
+    with pytest.raises(RuntimeError, match="bad key"):
+        llm_client.send_message(client, "m", [{"role": "user", "content": "hi"}])
+
+
+def test_zero_limit_429_fails_fast():
+    client = MagicMock()
+    client.chat.completions.create.side_effect = _status_error(body={"message": "quota exceeded, limit: 0"})
+
+    with pytest.raises(RuntimeError, match="used up"):
+        llm_client.send_message(client, "m", [{"role": "user", "content": "hi"}])
+
+    assert client.chat.completions.create.call_count == 1
+
+
+@patch("llm_client.OpenAI")
+@patch("llm_client.httpx.Client")
+@patch("llm_client.search._ca_bundle", return_value="root.pem")
+def test_make_client_uses_ca_bundle_and_no_sdk_retries(_bundle, http_client, openai_cls):
+    llm_client.make_client("k")
+
+    http_client.assert_called_once_with(verify="root.pem")
+    assert openai_cls.call_args.kwargs["http_client"] is http_client.return_value
+    assert openai_cls.call_args.kwargs["max_retries"] == 0
