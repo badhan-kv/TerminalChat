@@ -1,4 +1,4 @@
-mistralai>=2.0.0
+openai>=2
 rich
 requests
 prompt_toolkit

@@ -1,52 +1,48 @@
-"""Mistral chat completion calls."""
+"""Gemini chat completion calls, via Google's OpenAI-compatible endpoint."""
 
 import random
+import re
 import time
 from datetime import datetime
 
 import httpx
-from mistralai.client import Mistral
-from mistralai.client.errors import MistralError
+from openai import APIStatusError, OpenAI
 
 import search
 
-DEFAULT_MODEL = "ministral-8b-latest"
-DEFAULT_MAX_TOKENS = 1024
+BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+# Thinking tokens count against max_tokens and Gemini 3+ cannot turn thinking
+# off, so keep it low and leave some headroom for it.
+DEFAULT_MAX_TOKENS = 2048
+REASONING_EFFORT = "low"
 DEFAULT_TIMEOUT_MS = 60_000
 
-# Mistral returns 429 (code 1300) for transient rate-limit spikes, which we retry
-# with exponential backoff. It ALSO returns 429 with a flat `x-ratelimit-limit-
-# req-minute: 0` for a model the account's tier has no allowance for — as of
-# Sep 2026 the free tier lost mistral-small/medium/large; only the ministral-*,
-# codestral, and open-mistral-nemo families still work. A 0 cap never recovers,
-# so we fail fast telling the user to switch models with /model.
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 MAX_RETRIES = 4
 MAX_BACKOFF_SECONDS = 30
 
-MODEL_NOT_ON_TIER_HINT = (
-    "Mistral returned a rate limit of 0 requests/minute for model '{model}' — "
-    "your account tier has no allowance for it (the free tier no longer includes "
-    "mistral-small/medium/large). Switch with /model — ministral-8b-latest, "
-    "ministral-3b-latest, open-mistral-nemo, and codestral-latest still work. "
-    "Your API key is fine; retrying will not help."
+# A 429 for a per-day quota, or for a model with a quota of 0, won't recover
+# within a retry loop, so fail fast and tell the user to switch models.
+_EXHAUSTED_QUOTA_RE = re.compile(r"PerDay|\blimit: 0\b")
+# Google puts the suggested wait in the error body, e.g. 'retryDelay': '37s'.
+_RETRY_DELAY_RE = re.compile(r"retryDelay\W+(\d+(?:\.\d+)?)s")
+
+QUOTA_EXHAUSTED_HINT = (
+    "Gemini's free-tier quota for model '{model}' is used up for today, or the "
+    "free tier has none for it. Switch with /model, or try again after midnight "
+    "Pacific time. Your API key is fine; retrying will not help."
 )
 
 
-def _retry_after_seconds(exc: MistralError) -> float | None:
-    """Honor a Retry-After header (seconds) if the server sent one."""
+def _retry_after_seconds(exc: APIStatusError) -> float | None:
+    """The server's suggested wait, from the Retry-After header or the body."""
     try:
-        return float(exc.headers.get("retry-after"))
-    except (AttributeError, TypeError, ValueError):
-        return None
-
-
-def _is_zero_allowance(exc: MistralError) -> bool:
-    """True when the 429 is a flat 0-req/min cap (unactivated org), not a spike."""
-    try:
-        return exc.headers.get("x-ratelimit-limit-req-minute") == "0"
-    except AttributeError:
-        return False
+        return float(exc.response.headers.get("retry-after"))
+    except (TypeError, ValueError):
+        match = _RETRY_DELAY_RE.search(str(exc.body))
+        return float(match.group(1)) if match else None
 
 
 def _with_retries(call, *, model="", on_retry=None):
@@ -58,10 +54,13 @@ def _with_retries(call, *, model="", on_retry=None):
     for attempt in range(MAX_RETRIES + 1):
         try:
             return call()
-        except MistralError as exc:
-            if exc.status_code == 429 and _is_zero_allowance(exc):
-                raise RuntimeError(MODEL_NOT_ON_TIER_HINT.format(model=model)) from exc
+        except APIStatusError as exc:
+            if exc.status_code == 429 and _EXHAUSTED_QUOTA_RE.search(str(exc.body)):
+                raise RuntimeError(QUOTA_EXHAUSTED_HINT.format(model=model)) from exc
             if exc.status_code not in RETRYABLE_STATUS or attempt == MAX_RETRIES:
+                # The SDK's message omits list-shaped error bodies, which Gemini sends.
+                if isinstance(exc.body, list):
+                    raise RuntimeError(f"Gemini error {exc.status_code}: {exc.body}") from exc
                 raise
             delay = _retry_after_seconds(exc)
             if delay is None:
@@ -70,14 +69,14 @@ def _with_retries(call, *, model="", on_retry=None):
                 on_retry(attempt + 1, delay, exc)
             time.sleep(delay)
 
-# Models the free tier can actually call as of Sep 2026 (verified against the
-# API: mistral-small/medium/large now return 429 with a 0 req/min cap or 403).
+
+# Text models with a free tier per Google's pricing page (Dec 2026).
 FREE_TIER_MODELS = [
-    "ministral-8b-latest",
-    "ministral-3b-latest",
-    "ministral-14b-latest",
-    "open-mistral-nemo",
-    "codestral-latest",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-4-hydrogen",
 ]
 
 WEB_SEARCH_TOOL = {
@@ -144,10 +143,17 @@ def style_messages(style: str) -> list[dict]:
     return []
 
 
-def make_client(api_key: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> Mistral:
+def make_client(api_key: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> OpenAI:
     bundle = search._ca_bundle()
     http_client = httpx.Client(verify=bundle) if bundle is not True else None
-    return Mistral(api_key=api_key, timeout_ms=timeout_ms, client=http_client)
+    # max_retries=0: retries are handled (and reported) by _with_retries.
+    return OpenAI(
+        api_key=api_key,
+        base_url=BASE_URL,
+        timeout=timeout_ms / 1000,
+        max_retries=0,
+        http_client=http_client,
+    )
 
 
 def current_date_system_message() -> dict:
@@ -171,8 +177,30 @@ def current_date_system_message() -> dict:
     }
 
 
+def _build_messages(system: list[dict], messages: list[dict]) -> list[dict]:
+    """Merge the system messages into one (the compatibility endpoint doesn't
+    document how it treats several) and put it ahead of the history.
+    """
+    content = "\n\n".join(m["content"] for m in system)
+    return [{"role": "system", "content": content}, *messages]
+
+
+def _create(client: OpenAI, model: str, messages: list[dict], max_tokens: int, on_retry, **extra):
+    return _with_retries(
+        lambda: client.chat.completions.create(
+            model=model,
+            messages=messages,
+            max_tokens=max_tokens,
+            reasoning_effort=REASONING_EFFORT,
+            **extra,
+        ),
+        model=model,
+        on_retry=on_retry,
+    )
+
+
 def send_message(
-    client: Mistral,
+    client: OpenAI,
     model: str,
     messages: list[dict],
     max_tokens: int = DEFAULT_MAX_TOKENS,
@@ -180,17 +208,13 @@ def send_message(
     style: str = "norm",
 ) -> str:
     """Send full message history, return the assistant's reply text."""
-    full_messages = [current_date_system_message(), *style_messages(style)] + messages
-    response = _with_retries(
-        lambda: client.chat.complete(model=model, messages=full_messages, max_tokens=max_tokens),
-        model=model,
-        on_retry=on_retry,
-    )
+    full_messages = _build_messages([current_date_system_message(), *style_messages(style)], messages)
+    response = _create(client, model, full_messages, max_tokens, on_retry)
     return response.choices[0].message.content
 
 
 def get_tool_calls(
-    client: Mistral,
+    client: OpenAI,
     model: str,
     messages: list[dict],
     max_tokens: int = DEFAULT_MAX_TOKENS,
@@ -202,27 +226,25 @@ def get_tool_calls(
     before answering. Returns the response message; `.tool_calls` is falsy if
     the model chose to answer directly.
 
-    `force=True` sets tool_choice="any", making the model emit a web_search call
-    regardless of its own judgement — used for queries the caller already knows
-    are time-sensitive, and as a fallback when a weak model wrongly refuses.
+    `force=True` sets tool_choice="required", making the model emit a web_search
+    call regardless of its own judgement — used for queries the caller already
+    knows are time-sensitive, and as a fallback when a model wrongly refuses.
     """
-    full_messages = [current_date_system_message(), WEB_SEARCH_AVAILABLE_MESSAGE, *style_messages(style)] + messages
-    response = _with_retries(
-        lambda: client.chat.complete(
-            model=model,
-            messages=full_messages,
-            max_tokens=max_tokens,
-            tools=[WEB_SEARCH_TOOL],
-            tool_choice="any" if force else "auto",
-        ),
-        model=model,
-        on_retry=on_retry,
+    system = [current_date_system_message(), WEB_SEARCH_AVAILABLE_MESSAGE, *style_messages(style)]
+    response = _create(
+        client,
+        model,
+        _build_messages(system, messages),
+        max_tokens,
+        on_retry,
+        tools=[WEB_SEARCH_TOOL],
+        tool_choice="required" if force else "auto",
     )
     return response.choices[0].message
 
 
 def stream_message(
-    client: Mistral,
+    client: OpenAI,
     model: str,
     messages: list[dict],
     max_tokens: int = DEFAULT_MAX_TOKENS,
@@ -234,17 +256,12 @@ def stream_message(
     The rate-limit retry only covers establishing the stream; a 429 mid-stream
     (rare) still propagates.
     """
-    full_messages = [current_date_system_message(), *style_messages(style)] + messages
-    event_stream = _with_retries(
-        lambda: client.chat.stream(model=model, messages=full_messages, max_tokens=max_tokens),
-        model=model,
-        on_retry=on_retry,
-    )
-    with event_stream as events:
-        for event in events:
-            choices = event.data.choices
-            if not choices:
+    full_messages = _build_messages([current_date_system_message(), *style_messages(style)], messages)
+    stream = _create(client, model, full_messages, max_tokens, on_retry, stream=True)
+    with stream as chunks:
+        for chunk in chunks:
+            if not chunk.choices:
                 continue
-            content = choices[0].delta.content
+            content = chunk.choices[0].delta.content
             if isinstance(content, str) and content:
                 yield content

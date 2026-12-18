@@ -1,30 +1,30 @@
-# mistralBot — Help
+# TerminalChat — Help
 
 ## Setup
-See `GETTING_API_KEYS.md` for how to get free Mistral and Tavily API keys. First run of `python chat.py` will prompt for both and cache them under `%LOCALAPPDATA%\mistralBot\config.json` so you won't be asked again on later runs (until you `/logout`).
+See `GETTING_API_KEYS.md` for how to get free Gemini and Tavily API keys. First run of `python chat.py` will prompt for both and cache them under `%LOCALAPPDATA%\TerminalChat\config.json` so you won't be asked again on later runs (until you `/logout`).
 
 ## Launch flags
-- `--max-tokens N` — caps how many tokens the model may generate per reply (default: 1024). Lower it for shorter/cheaper replies, raise it if replies are getting cut off mid-thought.
-  Example: `python chat.py --max-tokens 2048`
-- `--model NAME` — sets the model for the session (default: `ministral-8b-latest`).
-  Example: `python chat.py --model ministral-3b-latest`
-  Note: as of Sep 2026 the Mistral free tier no longer includes `mistral-small`, `mistral-medium`, or
-  `mistral-large` — calling them returns HTTP 429 with a 0 req/min limit (or 403). Use `ministral-8b-latest`,
-  `ministral-3b-latest`, `ministral-14b-latest`, `open-mistral-nemo`, or `codestral-latest`.
-- `--style short|norm` — reply style at launch (default: `norm`). `short` adds a "Keep replies short and to the point." instruction to every request; `norm` adds nothing. The `mistralbot` PowerShell command launches with `--style short`; `mistralbotNorm` launches with `--style norm`.
+- `--max-tokens N` — caps how many tokens the model may generate per reply (default: 2048). The model's internal "thinking" counts against this cap. Lower it for shorter/cheaper replies, raise it if replies are getting cut off mid-thought.
+  Example: `python chat.py --max-tokens 4096`
+- `--model NAME` — sets the model for the session (default: `gemini-3.5-flash-lite`).
+  Example: `python chat.py --model gemini-3.8-flash`
+  Free-tier text models: `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.8-flash`, `gemini-3.6-flash`,
+  `gemini-4-hydrogen`. Daily quotas differ per model; your account's limits are shown in Google AI Studio.
+  When one model's daily quota is used up, switch with `/model`.
+- `--style short|norm` — reply style at launch (default: `norm`). `short` adds a "Keep replies short and to the point." instruction to every request; `norm` adds nothing. The `TerminalChat` PowerShell command launches with `--style short`; `TerminalChatNorm` launches with `--style norm`.
   Example: `python chat.py --style short`
 - `--help` / `-h` — prints this launch-flag usage and exits immediately, without prompting for API keys or starting a chat session.
 
 ## In-chat commands
 - `/exit` — quit cleanly.
 - `/clear` — resets in-memory conversation context; the next question gets no prior context. Does not delete or affect the on-disk session transcript already written — that log is untouched, future turns just keep appending to it after the gap.
-- `/logout` — delete the cached API keys (`%LOCALAPPDATA%\mistralBot\config.json`) and quit. Next run will prompt for keys again.
+- `/logout` — delete the cached API keys (`%LOCALAPPDATA%\TerminalChat\config.json`) and quit. Next run will prompt for keys again.
 - `/max-tokens <n>` — change the generation cap for subsequent replies without restarting (same effect as launching with `--max-tokens n`).
 - `/short` — switch to short replies for subsequent messages (adds "Keep replies short and to the point." to each request).
 - `/norm` — switch back to normal-length replies. Sends an explicit instruction ("Earlier brevity requests no longer apply. Reply at a normal, natural length again, sized to the question. Don't copy the length of earlier replies.") so the model doesn't keep imitating earlier short replies already in the conversation.
-- `/model` — opens an interactive picker of Mistral's free-tier chat models: Up/Down arrows + Enter to select, or press a number key (1-5) to jump straight to that model. Esc or Ctrl+C cancels without changing anything.
+- `/model` — opens an interactive picker of Gemini's free-tier chat models: Up/Down arrows + Enter to select, or press a number key (1-5) to jump straight to that model. Esc or Ctrl+C cancels without changing anything.
 - `/model <name>` — sets the model directly without opening the picker, for when you already know the exact model name.
-  Note: free-tier response latency varies by model — the smaller/open-weight ones (e.g. `ministral-3b-latest`) can occasionally take 30-60s, noticeably slower than the flagship models. Requests time out and show an error after 60s rather than hanging indefinitely.
+  Requests time out and show an error after 60s rather than hanging indefinitely.
 - `/search <query>` — forces a live Tavily web search for `<query>` and asks the model to answer using those results, regardless of whether it would have searched on its own. If the search fails or returns nothing, the model still answers and notes that no results were found rather than crashing.
 - `/ls <dir>` — lists a directory's contents (subdirectories shown with a trailing `/`). Tab-completes paths as you type, and only offers directories. See "Local file access" below for the permission prompt.
 - `/read <path>` — loads a file's contents into the conversation context and prints a confirmation (`Loaded <path> (<N> chars) into context.`). It does **not** trigger a reply by itself — ask your question as a normal follow-up message afterwards. Tab-completes paths as you type. See "Local file access" below.
@@ -40,8 +40,8 @@ See `GETTING_API_KEYS.md` for how to get free Mistral and Tavily API keys. First
 
 ## Reply style (short vs normal)
 - Style is a request to the model, not a hard limit: it is sent as an extra system message with each request. It is never saved in the conversation or in `history/` files, so a resumed session uses whatever style is active now. For a hard cap on length use `--max-tokens`.
-- Launching with `mistralbot` starts in short mode, `mistralbotNorm` in normal mode (no extra instruction, same as before this feature). `/short` and `/norm` switch at any time; the startup line shows the active mode.
-- After `/norm`, the explicit "lift" instruction is sent with every request until you type `/short` again. It is not sent when you launch with `mistralbotNorm` and never type `/norm`.
+- Launching with `TerminalChat` starts in short mode, `TerminalChatNorm` in normal mode (no extra instruction, same as before this feature). `/short` and `/norm` switch at any time; the startup line shows the active mode.
+- After `/norm`, the explicit "lift" instruction is sent with every request until you type `/short` again. It is not sent when you launch with `TerminalChatNorm` and never type `/norm`.
 - Earlier short replies stay in the conversation, so the model may take a turn or two to lengthen out; `/clear` resets that.
 
 ## Slash-command autocomplete
@@ -56,7 +56,7 @@ This command reads from the local filesystem. 1) Allow once  2) Allow this sessi
 - **Allow this session** — proceeds, and no further prompts appear for `/read` or `/ls` for the rest of this chat session (the choice does not persist across restarts).
 - **Deny** (or anything else) — cancels that command, nothing is read.
 
-`/read` supports PDFs: the text is extracted locally (via `pypdf`) before being added to context — nothing is uploaded to Mistral as a document or image. Scanned/image-only PDFs with no text layer will extract as empty or near-empty text. Any other file is read as plain text; non-text/binary files may produce garbled content in the model's context since there's no type restriction.
+`/read` supports PDFs: the text is extracted locally (via `pypdf`) before being added to context — nothing is uploaded to Google as a document or image (the extracted text is sent as part of the conversation). Scanned/image-only PDFs with no text layer will extract as empty or near-empty text. Any other file is read as plain text; non-text/binary files may produce garbled content in the model's context since there's no type restriction.
 
 ## Automatic web search grounding
 When you ask a normal question (not `/search`), the model is offered a `web_search` tool and can choose to call it on its own if the question needs current/real-time information. If it does, you'll see `Model requested a web search: <query>` before the (now-grounded) reply streams in. General-knowledge questions skip this and answer directly.
@@ -67,7 +67,7 @@ The choice isn't left entirely to the model (the small free-tier default doesn't
 On a machine behind a corporate TLS-inspecting proxy, `requests` (used for Tavily) rejects
 the proxy's self-signed root with `CERTIFICATE_VERIFY_FAILED`, so searches fail while the
 reply still streams ("technical issues retrieving real-time data"). The bot looks for a CA
-bundle in this order and passes it to both the Tavily and Mistral calls:
+bundle in this order and passes it to both the Tavily and Gemini calls:
 1. `REQUESTS_CA_BUNDLE` env var (if set and the file exists)
 2. `SSL_CERT_FILE` env var (same)
 3. `~/Documents/root-cert.pem` (the machine's exported corporate root cert)
@@ -78,12 +78,12 @@ env vars at it. Nothing to configure on machines that aren't behind such a proxy
 ## Cancelling a response (Ctrl+C)
 Pressing Ctrl+C while a reply is streaming cancels *your view* of it and drops you back to the `>` prompt — it does not crash the program.
 
-**Important caveat:** based on how Mistral's API is reported to behave (not confirmed on Mistral's own docs, so treat this as a caution rather than a guarantee), cancelling the stream client-side does **not** necessarily stop generation on Mistral's servers — the full response may still be generated and counted against your free-tier quota even though you stopped seeing it. Ctrl+C saves you *reading* time, not necessarily *token quota*. If you want a hard ceiling on how much any single reply can cost you, use `--max-tokens` instead (see above) — that caps generation length before it starts, rather than trying to stop it mid-flight.
+**Important caveat:** as with most LLM APIs (not confirmed in Google's docs, so treat this as a caution rather than a guarantee), cancelling the stream client-side does **not** necessarily stop generation on Google's servers — the full response may still be generated and counted against your free-tier quota even though you stopped seeing it. Ctrl+C saves you *reading* time, not necessarily *token quota*. If you want a hard ceiling on how much any single reply can cost you, use `--max-tokens` instead (see above) — that caps generation length before it starts, rather than trying to stop it mid-flight.
 
 ## Conversation memory and history
 - **In-session memory**: the model remembers your conversation for as long as `chat.py` keeps running, or until you run `/clear`.
 - **On-disk history**: every time you launch `chat.py`, a new transcript file is created under `history/<timestamp>.json` and updated turn-by-turn as you chat. These files are **never deleted automatically** — old sessions just accumulate in that folder. Delete them manually if you want to clean up.
 
 ## Where things live
-- API keys: `%LOCALAPPDATA%\mistralBot\config.json`
+- API keys: `%LOCALAPPDATA%\TerminalChat\config.json`
 - Session transcripts: `history/<timestamp>.json` (in the project folder)

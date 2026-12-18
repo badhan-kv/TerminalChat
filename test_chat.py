@@ -31,21 +31,28 @@ def _fake_tool_call(call_id="call_1", name="web_search", arguments='{"query": "l
     tc.id = call_id
     tc.function.name = name
     tc.function.arguments = arguments
+    tc.model_dump.return_value = {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+        "extra_content": {"google": {"thought_signature": "sig"}},
+    }
     return tc
 
 
 @patch("chat.run_search", return_value="1. Result (http://x.com)\n   snippet")
-@patch("chat.mistral_client.get_tool_calls")
+@patch("chat.llm_client.get_tool_calls")
 def test_maybe_auto_search_appends_tool_messages_when_model_calls_tool(mock_get_tool_calls, mock_run_search):
     tool_call = _fake_tool_call()
     mock_get_tool_calls.return_value = MagicMock(content="", tool_calls=[tool_call])
     messages = [{"role": "user", "content": "what's today's news?"}]
 
-    chat.maybe_auto_search(client=MagicMock(), model="mistral-small-latest", messages=messages, tavily_key="key", max_tokens=1024)
+    chat.maybe_auto_search(client=MagicMock(), model="gemini-3.5-flash-lite", messages=messages, tavily_key="key", max_tokens=1024)
 
     mock_run_search.assert_called_once_with("latest news", "key")
     assert messages[1]["role"] == "assistant"
     assert messages[1]["tool_calls"][0]["id"] == "call_1"
+    assert messages[1]["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig"
     assert messages[2] == {
         "role": "tool",
         "name": "web_search",
@@ -55,12 +62,12 @@ def test_maybe_auto_search_appends_tool_messages_when_model_calls_tool(mock_get_
 
 
 @patch("chat.run_search")
-@patch("chat.mistral_client.get_tool_calls")
+@patch("chat.llm_client.get_tool_calls")
 def test_maybe_auto_search_does_nothing_when_model_answers_directly(mock_get_tool_calls, mock_run_search):
     mock_get_tool_calls.return_value = MagicMock(content="direct answer", tool_calls=None)
     messages = [{"role": "user", "content": "what is 2+2?"}]
 
-    chat.maybe_auto_search(client=MagicMock(), model="mistral-small-latest", messages=messages, tavily_key="key", max_tokens=1024)
+    chat.maybe_auto_search(client=MagicMock(), model="gemini-3.5-flash-lite", messages=messages, tavily_key="key", max_tokens=1024)
 
     mock_run_search.assert_not_called()
     assert len(messages) == 1
@@ -68,12 +75,12 @@ def test_maybe_auto_search_does_nothing_when_model_answers_directly(mock_get_too
 
 
 @patch("chat.run_search", return_value="results")
-@patch("chat.mistral_client.get_tool_calls")
+@patch("chat.llm_client.get_tool_calls")
 def test_maybe_auto_search_forces_tool_for_time_sensitive_query(mock_get_tool_calls, mock_run_search):
     mock_get_tool_calls.return_value = MagicMock(content="", tool_calls=[_fake_tool_call()])
     messages = [{"role": "user", "content": "what's the weather today?"}]
 
-    chat.maybe_auto_search(client=MagicMock(), model="ministral-8b-latest", messages=messages, tavily_key="key", max_tokens=1024)
+    chat.maybe_auto_search(client=MagicMock(), model="gemini-3.5-flash-lite", messages=messages, tavily_key="key", max_tokens=1024)
 
     assert mock_get_tool_calls.call_count == 1
     assert mock_get_tool_calls.call_args.kwargs["force"] is True
@@ -81,14 +88,14 @@ def test_maybe_auto_search_forces_tool_for_time_sensitive_query(mock_get_tool_ca
 
 
 @patch("chat.run_search", return_value="results")
-@patch("chat.mistral_client.get_tool_calls")
+@patch("chat.llm_client.get_tool_calls")
 def test_maybe_auto_search_retries_forced_when_model_refuses(mock_get_tool_calls, mock_run_search):
     refusal = MagicMock(content="Sorry, I can't access the internet.", tool_calls=None)
     grounded = MagicMock(content="", tool_calls=[_fake_tool_call()])
     mock_get_tool_calls.side_effect = [refusal, grounded]
     messages = [{"role": "user", "content": "who is the ceo of that startup"}]
 
-    chat.maybe_auto_search(client=MagicMock(), model="ministral-8b-latest", messages=messages, tavily_key="key", max_tokens=1024)
+    chat.maybe_auto_search(client=MagicMock(), model="gemini-3.5-flash-lite", messages=messages, tavily_key="key", max_tokens=1024)
 
     assert mock_get_tool_calls.call_count == 2
     assert mock_get_tool_calls.call_args_list[0].kwargs["force"] is False
@@ -97,12 +104,12 @@ def test_maybe_auto_search_retries_forced_when_model_refuses(mock_get_tool_calls
 
 
 @patch("chat.run_search")
-@patch("chat.mistral_client.get_tool_calls")
+@patch("chat.llm_client.get_tool_calls")
 def test_maybe_auto_search_no_retry_when_direct_answer_is_fine(mock_get_tool_calls, mock_run_search):
     mock_get_tool_calls.return_value = MagicMock(content="2 + 2 is 4.", tool_calls=None)
     messages = [{"role": "user", "content": "what is 2+2?"}]
 
-    chat.maybe_auto_search(client=MagicMock(), model="ministral-8b-latest", messages=messages, tavily_key="key", max_tokens=1024)
+    chat.maybe_auto_search(client=MagicMock(), model="gemini-3.5-flash-lite", messages=messages, tavily_key="key", max_tokens=1024)
 
     assert mock_get_tool_calls.call_count == 1
     mock_run_search.assert_not_called()

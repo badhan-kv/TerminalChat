@@ -5,18 +5,25 @@ import os
 from getpass import getpass
 from pathlib import Path
 
-CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "mistralBot"
+CONFIG_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "TerminalChat"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
-REQUIRED_KEYS = ("MISTRAL_API_KEY", "TAVILY_API_KEY")
+REQUIRED_KEYS = ("GEMINI_API_KEY", "TAVILY_API_KEY")
+
+
+KEY_LABELS = {"GEMINI_API_KEY": "Gemini API key", "TAVILY_API_KEY": "Tavily API key"}
+
+
+def _read_config() -> dict:
+    if not CONFIG_PATH.exists():
+        return {}
+    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
 
 
 def load_config() -> dict | None:
-    if not CONFIG_PATH.exists():
-        return None
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    if not all(k in data and data[k] for k in REQUIRED_KEYS):
+    data = _read_config()
+    if not all(data.get(k) for k in REQUIRED_KEYS):
         return None
     return data
 
@@ -27,19 +34,19 @@ def save_config(data: dict) -> None:
         json.dump(data, f, indent=2)
 
 
-def prompt_for_credentials() -> dict:
-    print("First-time setup: enter your free-tier API keys (input hidden).")
-    mistral_key = getpass("Mistral API key: ").strip()
-    tavily_key = getpass("Tavily API key: ").strip()
-    return {"MISTRAL_API_KEY": mistral_key, "TAVILY_API_KEY": tavily_key}
+def prompt_for_credentials(keys=REQUIRED_KEYS) -> dict:
+    print("Setup: enter your free-tier API keys (input hidden).")
+    return {k: getpass(f"{KEY_LABELS[k]}: ").strip() for k in keys}
 
 
 def get_credentials() -> dict:
-    """Load cached credentials, or prompt and cache them if missing."""
+    """Load cached credentials, prompting for (and caching) only missing keys."""
     data = load_config()
     if data is not None:
         return data
-    data = prompt_for_credentials()
+    data = _read_config()
+    missing = [k for k in REQUIRED_KEYS if not data.get(k)]
+    data.update(prompt_for_credentials(missing))
     save_config(data)
     return data
 

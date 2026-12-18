@@ -1,4 +1,4 @@
-"""mistralBot entry point / REPL loop."""
+"""TerminalChat entry point / REPL loop."""
 
 import argparse
 import json
@@ -19,7 +19,7 @@ from rich.markdown import Markdown
 import config
 import files
 import history
-import mistral_client
+import llm_client
 import search
 
 console = Console()
@@ -144,7 +144,7 @@ def make_repl_key_bindings(commands: list[str]) -> KeyBindings:
     return kb
 
 
-def pick_model(current_model: str, models: list[str] = mistral_client.FREE_TIER_MODELS) -> str | None:
+def pick_model(current_model: str, models: list[str] = llm_client.FREE_TIER_MODELS) -> str | None:
     """Show an arrow-key/number-selectable list of models in the terminal.
 
     Up/Down + Enter selects the highlighted entry; a digit key 1-9 jumps to
@@ -207,8 +207,8 @@ def notify_retry(attempt: int, delay: float, exc) -> None:
     """Tell the user we hit a rate limit / transient error and are backing off."""
     reason = "rate limited" if exc.status_code == 429 else f"server error {exc.status_code}"
     console.print(
-        f"[yellow]Mistral {reason}; retrying in {delay:.1f}s "
-        f"(attempt {attempt}/{mistral_client.MAX_RETRIES})…[/yellow]"
+        f"[yellow]Gemini {reason}; retrying in {delay:.1f}s "
+        f"(attempt {attempt}/{llm_client.MAX_RETRIES})…[/yellow]"
     )
 
 
@@ -216,7 +216,7 @@ def stream_reply(client, model: str, messages: list[dict], max_tokens: int, styl
     """Stream a reply to the console with live markdown rendering, return full text."""
     full_text = ""
     with Live(console=console, refresh_per_second=15) as live:
-        for chunk in mistral_client.stream_message(
+        for chunk in llm_client.stream_message(
             client, model, messages, max_tokens, on_retry=notify_retry, style=style
         ):
             full_text += chunk
@@ -225,20 +225,20 @@ def stream_reply(client, model: str, messages: list[dict], max_tokens: int, styl
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="mistralBot terminal chat")
+    parser = argparse.ArgumentParser(description="TerminalChat terminal chat")
     parser.add_argument(
         "--model",
         type=str,
-        default=mistral_client.DEFAULT_MODEL,
-        help=f"Mistral model to use (default: {mistral_client.DEFAULT_MODEL}).",
+        default=llm_client.DEFAULT_MODEL,
+        help=f"Gemini model to use (default: {llm_client.DEFAULT_MODEL}).",
     )
     parser.add_argument(
         "--max-tokens",
         type=int,
-        default=mistral_client.DEFAULT_MAX_TOKENS,
+        default=llm_client.DEFAULT_MAX_TOKENS,
         help=(
             "Maximum tokens the model may generate per reply "
-            f"(default: {mistral_client.DEFAULT_MAX_TOKENS}). Longer replies get cut off "
+            f"(default: {llm_client.DEFAULT_MAX_TOKENS}). Longer replies get cut off "
             "at this length; this caps generation length but does not guarantee a lower "
             "token bill if you Ctrl+C cancel early — see HELP.md."
         ),
@@ -334,12 +334,12 @@ def maybe_auto_search(
     "I can't access the internet" refusal triggers one forced retry.
     """
     forced = bool(_TIME_SENSITIVE_RE.search(_latest_user_text(messages)))
-    message = mistral_client.get_tool_calls(
+    message = llm_client.get_tool_calls(
         client, model, messages, max_tokens, on_retry=notify_retry, force=forced, style=style
     )
     if not message.tool_calls and not forced and _looks_like_refusal(message.content):
         console.print("[dim]Model declined to search; retrying with web search forced.[/dim]")
-        message = mistral_client.get_tool_calls(
+        message = llm_client.get_tool_calls(
             client, model, messages, max_tokens, on_retry=notify_retry, force=True, style=style
         )
     if not message.tool_calls:
@@ -349,14 +349,9 @@ def maybe_auto_search(
         {
             "role": "assistant",
             "content": message.content or "",
-            "tool_calls": [
-                {
-                    "id": tc.id,
-                    "type": "function",
-                    "function": {"name": tc.function.name, "arguments": tc.function.arguments},
-                }
-                for tc in message.tool_calls
-            ],
+            # Dump the whole call: Gemini attaches a thought signature in an extra
+            # field and rejects the follow-up request if it isn't sent back.
+            "tool_calls": [tc.model_dump(exclude_none=True) for tc in message.tool_calls],
         }
     )
     for tc in message.tool_calls:
@@ -414,7 +409,7 @@ def confirm_and_delete(paths: list, label: str) -> int:
 def main() -> None:
     args = parse_args()
     creds = config.get_credentials()
-    client = mistral_client.make_client(creds["MISTRAL_API_KEY"])
+    client = llm_client.make_client(creds["GEMINI_API_KEY"])
     tavily_key = creds["TAVILY_API_KEY"]
     model = args.model
     max_tokens = args.max_tokens
@@ -431,7 +426,7 @@ def main() -> None:
     prompt_session.default_buffer.on_completions_changed += preselect_first_completion
 
     console.print(
-        f"mistralBot ready ({style} replies). Type /exit to quit, /logout to clear saved keys."
+        f"TerminalChat ready ({style} replies). Type /exit to quit, /logout to clear saved keys."
     )
 
     while True:
