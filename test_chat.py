@@ -323,3 +323,26 @@ def test_set_tab_title_writes_and_flushes_the_title_sequence():
         assert buffer.getvalue() == "\x1b]2;TerminalChat\x07"
         chat.set_tab_title("")
     assert buffer.getvalue().endswith("\x1b]2;\x07")
+
+
+@pytest.mark.parametrize("command", ["/cls", "/clear"])
+def test_cls_and_clear_clear_window_and_keep_context(command):
+    sent = []
+
+    def fake_reply(client, model, messages, max_tokens, style):
+        sent.append([m["content"] for m in messages])
+        return "reply"
+
+    with patch.object(chat.config, "get_credentials", return_value={"GEMINI_API_KEY": "g", "TAVILY_API_KEY": "t"}), \
+         patch.object(chat.llm_client, "make_client"), \
+         patch.object(chat.history, "start_session"), \
+         patch.object(chat.history, "append_turn"), \
+         patch.object(chat, "PromptSession") as session_cls, \
+         patch.object(chat, "maybe_auto_search"), \
+         patch.object(chat, "stream_reply", side_effect=fake_reply), \
+         patch.object(chat.os, "system") as system:
+        session_cls.return_value.prompt.side_effect = ["first", command, "second", "/exit"]
+        chat.run_repl(MagicMock(model="m", max_tokens=10, style="norm"))
+
+    system.assert_called_once_with("cls" if chat.os.name == "nt" else "clear")
+    assert sent[-1] == ["first", "reply", "second"]

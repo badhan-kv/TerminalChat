@@ -20,7 +20,7 @@ While the app runs, the terminal tab is named `TerminalChat`; on exit the name i
 
 ## In-chat commands
 - `/exit` — quit cleanly.
-- `/clear` — resets in-memory conversation context; the next question gets no prior context. Does not delete or affect the on-disk session transcript already written — that log is untouched, future turns just keep appending to it after the gap.
+- `/cls`, `/clear` — clear the terminal window. Only the screen is cleared: the model keeps the conversation context, and the on-disk session transcript is unaffected. To start with empty context, `/exit` and launch again.
 - `/logout` — delete the cached API keys (`%LOCALAPPDATA%\TerminalChat\config.json`) and quit. Next run will prompt for keys again.
 - `/max-tokens <n>` — change the generation cap for subsequent replies without restarting (same effect as launching with `--max-tokens n`).
 - `/short` — switch to short replies for subsequent messages (adds "Keep replies short and to the point." to each request).
@@ -45,7 +45,7 @@ While the app runs, the terminal tab is named `TerminalChat`; on exit the name i
 - Style is a request to the model, not a hard limit: it is sent as an extra system message with each request. It is never saved in the conversation or in `history/` files, so a resumed session uses whatever style is active now. For a hard cap on length use `--max-tokens`.
 - Launching with `TerminalChat` starts in short mode, `TerminalChatNorm` in normal mode (no extra instruction, same as before this feature). `/short` and `/norm` switch at any time; the startup line shows the active mode.
 - After `/norm`, the explicit "lift" instruction is sent with every request until you type `/short` again. It is not sent when you launch with `TerminalChatNorm` and never type `/norm`.
-- Earlier short replies stay in the conversation, so the model may take a turn or two to lengthen out; `/clear` resets that.
+- Earlier short replies stay in the conversation, so the model may take a turn or two to lengthen out; restarting the app resets that.
 
 ## Slash-command autocomplete
 Typing `/` at the prompt shows a live dropdown of every available command below the input line. Keep typing to narrow it (e.g. `/mo` narrows to `/model`). Tab or Enter on a highlighted suggestion completes it into the input line. Ctrl+C and Ctrl+D still cancel/exit as documented above — that didn't change.
@@ -84,7 +84,7 @@ Pressing Ctrl+C while a reply is streaming cancels *your view* of it and drops y
 **Important caveat:** as with most LLM APIs (not confirmed in Google's docs, so treat this as a caution rather than a guarantee), cancelling the stream client-side does **not** necessarily stop generation on Google's servers — the full response may still be generated and counted against your free-tier quota even though you stopped seeing it. Ctrl+C saves you *reading* time, not necessarily *token quota*. If you want a hard ceiling on how much any single reply can cost you, use `--max-tokens` instead (see above) — that caps generation length before it starts, rather than trying to stop it mid-flight.
 
 ## Conversation memory and history
-- **In-session memory**: the model remembers your conversation for as long as `chat.py` keeps running, or until you run `/clear`.
+- **In-session memory**: the model remembers your conversation for as long as `chat.py` keeps running. `/cls` and `/clear` do not reset it.
 - **On-disk history**: every time you launch `chat.py`, a new transcript file is created under `history/<timestamp>.json` and updated turn-by-turn as you chat. These files are **never deleted automatically** — old sessions just accumulate in that folder. Delete them manually if you want to clean up.
 
 ## Where things live

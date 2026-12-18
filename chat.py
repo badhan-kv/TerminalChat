@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -29,6 +30,7 @@ PICKER_STYLE = Style.from_dict({"selected": "reverse"})
 
 SLASH_COMMANDS = [
     "/clear",
+    "/cls",
     "/delete",
     "/delete-history",
     "/exit",
@@ -49,7 +51,7 @@ SLASH_COMMANDS = [
 HELP_TEXT = """\
 [bold]Commands[/bold]
   /exit                                  quit
-  /clear                                 reset in-memory context (on-disk history unaffected)
+  /cls, /clear                           clear the window (conversation context is kept)
   /logout                                delete cached API keys and quit
   /model                                 open interactive model picker
   /model <name>                          set model directly
@@ -414,6 +416,11 @@ def set_tab_title(title: str) -> None:
     output.flush()
 
 
+def clear_window() -> None:
+    """Clear the terminal window, as the shell's own command does."""
+    os.system("cls" if os.name == "nt" else "clear")
+
+
 def main() -> None:
     args = parse_args()
     set_tab_title("TerminalChat")
@@ -459,9 +466,8 @@ def run_repl(args: argparse.Namespace) -> None:
         if user_input == "/help":
             console.print(HELP_TEXT)
             continue
-        if user_input == "/clear":
-            messages = []
-            console.print("[yellow]Conversation memory cleared. On-disk history file is unaffected.[/yellow]")
+        if user_input in ("/cls", "/clear"):
+            clear_window()
             continue
         if user_input == "/logout":
             config.logout()
