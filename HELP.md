@@ -3,6 +3,9 @@
 ## Setup
 See `GETTING_API_KEYS.md` for how to get free Gemini and Tavily API keys. First run of `python chat.py` will prompt for both and cache them under `%LOCALAPPDATA%\TerminalChat\config.json` so you won't be asked again on later runs (until you `/logout`).
 
+## Terminal tab name
+While the app runs, the terminal tab is named `TerminalChat`; on exit the name is handed back to the terminal. If the tab does not change: in Windows Terminal, turn off "Suppress title changes" (profile settings, under Advanced); inside `tmux`, the outer tab follows only with `set -g set-titles on`.
+
 ## Launch flags
 - `--max-tokens N` — caps how many tokens the model may generate per reply (default: 2048). The model's internal "thinking" counts against this cap. Lower it for shorter/cheaper replies, raise it if replies are getting cut off mid-thought.
   Example: `python chat.py --max-tokens 4096`

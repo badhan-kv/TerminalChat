@@ -6,6 +6,7 @@ import re
 import sys
 
 from prompt_toolkit import Application, PromptSession
+from prompt_toolkit.application import get_app_session
 from prompt_toolkit.completion import Completer, Completion, PathCompleter
 from prompt_toolkit.document import Document
 from prompt_toolkit.key_binding import KeyBindings
@@ -406,8 +407,23 @@ def confirm_and_delete(paths: list, label: str) -> int:
     return deleted
 
 
+def set_tab_title(title: str) -> None:
+    """Name the terminal tab. An empty title hands naming back to the terminal."""
+    output = get_app_session().output
+    output.set_title(title)
+    output.flush()
+
+
 def main() -> None:
     args = parse_args()
+    set_tab_title("TerminalChat")
+    try:
+        run_repl(args)
+    finally:
+        set_tab_title("")
+
+
+def run_repl(args: argparse.Namespace) -> None:
     creds = config.get_credentials()
     client = llm_client.make_client(creds["GEMINI_API_KEY"])
     tavily_key = creds["TAVILY_API_KEY"]

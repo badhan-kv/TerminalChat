@@ -1,7 +1,12 @@
+import io
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.data_structures import Size
 from prompt_toolkit.document import Document
+from prompt_toolkit.output.vt100 import Vt100_Output
 
 import chat
 
@@ -293,3 +298,28 @@ def test_path_aware_completer_falls_back_to_slash_commands():
     completions = [c.text for c in completer.get_completions(Document("/mo"), None)]
 
     assert completions == ["/model"]
+
+
+def test_main_names_terminal_tab_and_releases_it_on_exit(monkeypatch):
+    titles = []
+    monkeypatch.setattr(chat, "parse_args", lambda: None)
+    monkeypatch.setattr(chat, "set_tab_title", titles.append)
+
+    def fail(args):
+        assert titles == ["TerminalChat"]
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(chat, "run_repl", fail)
+    with pytest.raises(RuntimeError):
+        chat.main()
+    assert titles == ["TerminalChat", ""]
+
+
+def test_set_tab_title_writes_and_flushes_the_title_sequence():
+    buffer = io.StringIO()
+    output = Vt100_Output(buffer, lambda: Size(rows=24, columns=80), term="xterm")
+    with create_app_session(output=output):
+        chat.set_tab_title("TerminalChat")
+        assert buffer.getvalue() == "\x1b]2;TerminalChat\x07"
+        chat.set_tab_title("")
+    assert buffer.getvalue().endswith("\x1b]2;\x07")

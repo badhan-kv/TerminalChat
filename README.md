@@ -10,6 +10,7 @@ A free, terminal-based AI chat tool for PowerShell, powered by Google Gemini's f
 - Multi-turn in-session memory, with every session logged to `history/` so you can browse, search, and resume past chats.
 - Slash-command autocomplete (type `/` for a live dropdown).
 - Model/token switching mid-chat (`/model`, `/max-tokens`).
+- The terminal tab is named `TerminalChat` while the app runs.
 - Local file access: `/read <path>` loads a file (including PDFs, converted to text locally) into chat context, `/ls <dir>` browses a directory first — both Tab-complete paths and are gated behind a one-time-per-session permission prompt.
 
 Run `/help` in-chat or `python chat.py --help` for the full command reference, or see `HELP.md`.
